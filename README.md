@@ -49,14 +49,12 @@ export <name> {
 for example:
 
 ```
-```
 export RayDefinition {
     struct Ray {
         vec3 position;
         vec3 direction;
     }
 }
-```
 ```
 
 Then to use them in your shader code, use the following format:
