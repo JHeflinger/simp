@@ -299,6 +299,7 @@ char s_cwd[PATHLEN] = { 0 };
 char s_inpdir[PATHLEN * 2] = { 0 };
 char s_outdir[PATHLEN * 2] = { 0 };
 size_t s_importcount = 0;
+size_t s_injectcount = 0;
 ImportList* s_imports = NULL;
 
 void addimport(Import* import) {
@@ -387,6 +388,17 @@ void terminateline(char* line) {
     }
 }
 
+void pruneline(char* line) {
+    char nbuf[PATHLEN] = { 0 };
+    if (strstr(line, "    ") == line) {
+        strcpy(nbuf, line);
+        strcpy(line, nbuf + 4);
+    } else if (strstr(line, "\t") == line) {
+        strcpy(nbuf, line);
+        strcpy(line, nbuf + 1);
+    }
+}
+
 int exportending(const char* line) {
     if (line[0] == '}') return 1;
     return 0;
@@ -395,11 +407,12 @@ int exportending(const char* line) {
 int exportname(const char* line, char* name) {
     int ptr = 7;
     while (line[ptr] != 0) {
-        if (line[ptr] >= 48 && line[ptr] <= 122) {
+        if (line[ptr] >= 65 && line[ptr] <= 122) {
             name[ptr - 7] = line[ptr];
             ptr++;
         } else break;
     }
+    name[ptr - 7] = 0;
     if (line[ptr] != ' ' || ptr >= PATHLEN || line[ptr + 1] != '{') return 0;
     return 1;
 }
@@ -420,9 +433,16 @@ void parseimport(const char* file) {
             linecount++;
             if (exporting && exportending(line)) {
                 exporting = 0;
+                if (import->content[import->ptr - 1] == '\n' || import->content[import->ptr - 1] == '\r') {
+                    import->content[import->ptr - 1] = 0;
+                    import->ptr--;
+                }
                 addimport(import);
             }
-            if (exporting) importwrite(import, line);
+            if (exporting) {
+                pruneline(line);
+                importwrite(import, line);
+            }
             terminateline(line);
             if (!exporting && exportstarting(line)) {
                 s_importcount++;
@@ -443,11 +463,12 @@ int importname(const char* line, char* name) {
     if (!start) return 0;
     int ptr = 8;
     while (start[ptr] != 0) {
-        if (start[ptr] >= 48 && start[ptr] <= 122) {
+        if (start[ptr] >= 65 && start[ptr] <= 122) {
             name[ptr - 8] = start[ptr];
             ptr++;
         } else break;
     }
+    name[ptr - 8] = 0;
     return 1;
 }
 
@@ -457,10 +478,19 @@ char* injectimport(const char* line) {
     if (!importname(line, name)) return NULL;
     int found = 0;
     while (curr != NULL) {
+        if (strcmp(curr->import->name, name) == 0) {
+            found = 1;
+            break;
+        }
         curr = (ImportList*)curr->next;
     }
     if (found) {
-
+        char* injectable = calloc(curr->import->ptr + strlen(line), sizeof(char));
+        strcpy(injectable, line);
+        char* injectat = strstr(injectable, "#import ");
+        strcpy(injectat, curr->import->content);
+        strcpy(injectat + curr->import->ptr, strstr(line, "#import ") + strlen(name) + 8);
+        return injectable;
     }
     return NULL;
 }
@@ -468,7 +498,7 @@ char* injectimport(const char* line) {
 void importpackages(const char* file) {
     size_t pathlen = strlen(file);
     if (pathlen < 7 || strcmp(file + pathlen - 7, ".import") != 0) {
-        FILE* fp = fopen("shaders/analyze.comp", "r");
+        FILE* fp = fopen(file, "r");
         if (!fp) {
             crash("Failed to open file");
         }
@@ -483,14 +513,26 @@ void importpackages(const char* file) {
                     terminateline(line);
                     crash("Unable to find correlating package for import on line %d of file \"%s\" - \"%s\"", linecount, file, line);
                 }
+                s_injectcount++;
                 importwrite(&filecontent, injected);
                 free(injected);
             } else {
                 importwrite(&filecontent, line);
             }
         }
-        printf("%s", filecontent.content);
-        //TODO: free import
+        char outpath[PATHLEN * 2 + 1] = { 0 };
+        sprintf(outpath, "%s/%s", s_outdir, file + strlen(s_inpdir) + 1);
+        FILE* dst = fopen(outpath, "wb");
+        if (!dst) {
+            fclose(dst);
+            crash("Failed to open destination file \"%s\"", outpath);
+        }
+        if (fwrite(filecontent.content, 1, filecontent.ptr, dst) != filecontent.ptr) {
+            fclose(dst);
+            crash("Critical write error while writing to destination file \"%s\"", outpath);
+        }
+        fclose(dst);
+        if (filecontent.content != NULL) free(filecontent.content);
         fclose(fp);
     }
 }
@@ -498,13 +540,47 @@ void importpackages(const char* file) {
 void poolimports() {
     walkfiles(s_inpdir, parseimport);
     if (s_importcount == 0) {
-        warn("No imports found - why are you using this?");
+        warn("No imports found - why are you using this tool?");
     }
+    print("Extracted %d export%s", (int)s_importcount, s_importcount != 1 ? "s" : "");
+}
+
+void useimports() {
     walkfiles(s_inpdir, importpackages);
+    if (s_injectcount == 0) {
+        warn("No packages imported - why are you using this tool?");
+    }
+    print("Injected %d import%s", (int)s_injectcount, s_injectcount != 1 ? "s" : "");
+}
+
+void cleanup() {
+    ImportList* curr = s_imports;
+    while (curr != NULL) {
+        if (curr->import->content != NULL) free(curr->import->content);
+        free(curr->import);
+        ImportList* t = (ImportList*)curr->next;
+        free(curr);
+        curr = t;
+    }
+    uint64_t timer = mtime() - s_start_time;
+	int hours = (int)(timer / 3600000);
+	int minutes = (int)((timer - (hours * 3600000)) / 60000);
+	float seconds = (((float)timer) - (hours * 3600000) - (minutes * 60000)) / 1000.0f;
+	print("\033[32mFinished\033[0m expanding in %d:%d:%.3f", hours, minutes, seconds);
+}
+
+void printimports() {
+    ImportList* curr = s_imports;
+    while (curr != NULL) {
+        print("\n==== IMPORT <%s> ====\n%s", curr->import->name, curr->import->content);
+        curr = (ImportList*)curr->next;
+    }
 }
 
 int main(int argc, char* argv[]) {
     initialize(argc, argv);
     poolimports();
+    useimports();
+    cleanup();
     return 0;
 }

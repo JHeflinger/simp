@@ -1,6 +1,0 @@
-export Definitions {
-    #define NO_SELECT 0
-    #define TRIANGLE_SELECT 1
-    #define VERTEX_SELECT 2
-    #define EPS 0.000001
-}
