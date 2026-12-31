@@ -307,8 +307,6 @@ ImportList* s_imports = NULL;
 
 #define GS_NAME 128
 #define GS_DIMS 4
-#define GS_PREFIX "GPU"
-#define GS_PREFIX_UPPER "GPU"
 #define GS_HEADER "gpustructs.h"
 
 static void gs_fail(const char* file, int line, const char* fmt, ...) {
@@ -1139,7 +1137,7 @@ static const char* gs_macro_names[] = { "near", "far", "min", "max", "interface"
                                         "OUT", "OPTIONAL", "CONST", "VOID", "TRUE", "FALSE", "minor", "major", NULL };
 
 static void gs_struct_name(char* out, size_t n, int index, GsLayout layout) {
-    snprintf(out, n, GS_PREFIX "%s%s", gs_types[index].name, layout == GS_STD140 ? "_std140" : "");
+    snprintf(out, n, "%s%s", gs_types[index].name, layout == GS_STD140 ? "_std140" : "");
 }
 
 static void gs_builtin_c(const GsType* t, GsLayout layout, char* type, size_t tn, char* suffix, size_t sn) {
@@ -1150,7 +1148,7 @@ static void gs_builtin_c(const GsType* t, GsLayout layout, char* type, size_t tn
 }
 
 static void gs_wrapper_name(const GsType* t, int stride, char* out, size_t n) {
-    snprintf(out, n, GS_PREFIX "%s_stride%d", t->glsl, stride);
+    snprintf(out, n, "%s_stride%d", t->glsl, stride);
 }
 
 static void gs_emit_wrapper(const GsType* t, GsLayout layout, int stride) {
@@ -1252,7 +1250,7 @@ static void gs_emit_block(GsTypeDef* td, GsLayout layout, const char* suffix) {
     }
     gs_emit_dependencies(td->members, td->nmembers, layout);
     char cname[GS_NAME * 2];
-    snprintf(cname, sizeof(cname), GS_PREFIX "%s%s", td->name, suffix);
+    snprintf(cname, sizeof(cname), "%s%s", td->name, suffix);
     gs_print("// %s block %s (%s%s)\n", td->kind == GS_KIND_UNIFORM ? "uniform" : "buffer", td->name, layout_name,
              td->kind == GS_KIND_UNIFORM && layout == GS_STD430 ? ", push constant" : "");
     gs_print("typedef struct %s {\n", cname);
@@ -1265,7 +1263,7 @@ static void gs_emit_constants(void) {
         GsConstant* c = &gs_consts[i];
         GsValue v;
         if (!gs_const_value(c, &v)) continue; // not a number (a vec3, a function-like expression, ...)
-        gs_print("#define " GS_PREFIX_UPPER "_%s ", c->name);
+        gs_print("#define %s ", c->name);
         if (v.is_float) {
             char num[GS_NAME];
             if (c->literal[0]) snprintf(num, sizeof(num), "%s", c->literal);
