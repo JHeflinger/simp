@@ -35,7 +35,7 @@ Simp takes in either 1 or 2 arguments. It can be run in either of the following 
 or
 
 ```
-./simp <input directory> <output directory> # compiles and expands imports from the input directory to the output directory
+./simp <input directory> <output directory> <OPTIONAL output artifact directory> # compiles and expands imports from the input directory to the output directory. If an additional output directory is specified, it outputs CPU-side synced artifact headers there.
 ```
 
 And that's it! To define imports, create a file ending in .import and define exports in the following structure:
